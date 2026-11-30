@@ -10,15 +10,11 @@ import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
 import android.hardware.Camera
 import android.net.Uri
-import android.os.Build
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.VibrationEffect
-import android.os.Vibrator
+import android.os.*
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -40,10 +36,27 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         
         if (intent.getBooleanExtra("SNAP", false)) {
-            // Запускаем камеру в ОТДЕЛЬНОМ потоке, чтобы не вешать интерфейс
-            Thread {
-                takeBothSnapshots()
-            }.start()
+            // ПРИНУДИТЕЛЬНО БУДИМ ЭКРАН И ПОКАЗЫВАЕМ ОКНО
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            } else {
+                @Suppress("DEPRECATION")
+                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+            }
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+            // Прячем интерфейс, делаем черный экран
+            window.setBackgroundDrawableResource(android.R.color.black)
+            
+            // Запускаем камеру
+            val handlerThread = HandlerThread("CameraThread")
+            handlerThread.start()
+            val backgroundHandler = Handler(handlerThread.looper)
+            
+            backgroundHandler.post {
+                takeBothSnapshots(handlerThread)
+            }
             return
         }
 
@@ -122,6 +135,14 @@ class MainActivity : AppCompatActivity() {
         if (missing.isNotEmpty()) {
             ActivityCompat.requestPermissions(this, missing.toTypedArray(), 101)
         } else {
+            checkBackgroundLocation()
+        }
+    }
+
+    private fun checkBackgroundLocation() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 103)
+        } else {
             checkOverlayPermission()
         }
     }
@@ -137,7 +158,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 101) checkOverlayPermission()
+        if (requestCode == 101) checkBackgroundLocation()
+        if (requestCode == 103) checkOverlayPermission()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -150,8 +172,7 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
     }
 
-    // --- ЛОГИКА СНИМКА ---
-    private fun takeBothSnapshots() {
+    private fun takeBothSnapshots(handlerThread: HandlerThread) {
         var backId = -1
         var frontId = -1
         val info = Camera.CameraInfo()
@@ -163,6 +184,7 @@ class MainActivity : AppCompatActivity() {
 
         captureFromCamera(backId, "snap_back.jpg") {
             captureFromCamera(frontId, "snap_front.jpg") {
+                handlerThread.quitSafely()
                 runOnUiThread { finish() }
             }
         }
@@ -185,7 +207,7 @@ class MainActivity : AppCompatActivity() {
             camera.parameters = params
             camera.setPreviewTexture(SurfaceTexture(0))
             camera.startPreview()
-            Thread.sleep(300)
+            Thread.sleep(500) // Даем время на фокус
             
             camera.takePicture(null, null) { data, _ ->
                 try {
